@@ -1,4 +1,10 @@
-﻿import { Plugin, setIcon, Menu, TFolder, TFile, TAbstractFile, WorkspaceLeaf, View, ItemView, Notice, ViewStateResult } from 'obsidian';
+﻿import { Plugin, Platform, setIcon, Menu, TFolder, TFile, TAbstractFile, WorkspaceLeaf, View, ItemView, Notice, ViewStateResult } from 'obsidian';
+
+function setParsedHtml(target: HTMLElement, html: string): void {
+	const doc = new DOMParser().parseFromString(html, 'text/html');
+	const nodes = Array.from(doc.body.childNodes).map(node => document.importNode(node, true));
+	target.replaceChildren(...nodes);
+}
 
 interface FileExplorerView extends View {
 	dom: {
@@ -715,7 +721,7 @@ class ConfigFileView extends ItemView {
 
 	private handleEditorKeydown(event: KeyboardEvent) {
 		const key = event.key.toLowerCase();
-		const isMac = navigator.platform.toLowerCase().includes('mac');
+		const isMac = Platform.isMacOS;
 		const modKey = isMac ? event.metaKey : event.ctrlKey;
 		if (!modKey) return;
 
@@ -754,7 +760,7 @@ class ConfigFileView extends ItemView {
 		const scrollTop = this.editorEl.scrollTop;
 		const scrollLeft = this.editorEl.scrollLeft;
 		this.isRendering = true;
-		this.editorEl.innerHTML = this.buildHighlightedHtml(text);
+		setParsedHtml(this.editorEl, this.buildHighlightedHtml(text));
 		this.isRendering = false;
 		this.editorEl.scrollTop = scrollTop;
 		this.editorEl.scrollLeft = scrollLeft;
@@ -1370,8 +1376,8 @@ class ConfigFileView extends ItemView {
 		this.activeTokenValue = value;
 		this.activeTokenProp = prop;
 
-		this.popoverEl.innerHTML = '';
-		this.popoverEl.style.display = 'block';
+		this.popoverEl.empty();
+		this.popoverEl.addClass('is-visible');
 
 		if (type === 'color') this.buildColorPopover(value);
 		else if (type === 'gradient') this.buildGradientPopover(value);
@@ -3211,7 +3217,7 @@ class ConfigFileView extends ItemView {
 
 	private hidePopover() {
 		if (!this.popoverEl) return;
-		this.popoverEl.style.display = 'none';
+		this.popoverEl.removeClass('is-visible');
 		this.activeTokenRange = null;
 		this.activeTokenType = null;
 		this.activeTokenValue = null;
@@ -3332,16 +3338,12 @@ class ConfigFileView extends ItemView {
 export default class RevealObsidianPlugin extends Plugin {
 	private isRevealed: boolean = false;
 	private fileExplorerButton: HTMLElement | null = null;
-	private styleEl: HTMLStyleElement | null = null;
 	private virtualElements: HTMLElement[] = [];
 
 	async onload() {
 		console.log('Loading Reveal .obsidian plugin');
 
 		this.registerView(CONFIG_VIEW_TYPE, (leaf) => new ConfigFileView(leaf));
-
-		// Ajouter le style CSS
-		this.injectStyles();
 
 		// Ajouter le bouton dans l'explorateur de fichiers
 		this.app.workspace.onLayoutReady(() => {
@@ -3359,252 +3361,7 @@ export default class RevealObsidianPlugin extends Plugin {
 	onunload() {
 		console.log('Unloading Reveal .obsidian plugin');
 		this.removeVirtualFolder();
-		this.app.workspace.detachLeavesOfType(CONFIG_VIEW_TYPE);
-		if (this.styleEl) this.styleEl.remove();
 		if (this.fileExplorerButton) this.fileExplorerButton.remove();
-	}
-
-	private injectStyles() {
-		this.styleEl = document.createElement('style');
-		this.styleEl.id = 'reveal-obsidian-styles';
-		this.styleEl.textContent = `
-			/* Style du bouton reveal */
-			.reveal-obsidian-button {
-				color: var(--text-muted);
-			}
-			.reveal-obsidian-button:hover {
-				color: var(--text-normal);
-			}
-			.reveal-obsidian-button.is-active {
-				color: var(--text-accent);
-			}
-
-			/* Style du dossier virtuel .obsidian */
-			.virtual-obsidian-item {
-				opacity: 0.85;
-			}
-			.virtual-obsidian-item .nav-folder-title,
-			.virtual-obsidian-item .nav-file-title {
-				color: var(--text-accent) !important;
-			}
-			.virtual-obsidian-item .nav-folder-title-content::before,
-			.virtual-obsidian-item.is-root > .nav-folder-title .nav-folder-title-content::before {
-				content: "";
-			}
-			.virtual-obsidian-item .nav-file-title:hover,
-			.virtual-obsidian-item .nav-folder-title:hover {
-				background-color: var(--background-modifier-hover);
-			}
-
-			/* View pour fichiers .obsidian */
-			.reveal-config-view {
-				height: 100%;
-				display: flex;
-				flex-direction: column;
-			}
-			.reveal-config-header {
-				padding: 8px 12px;
-				border-bottom: 1px solid var(--background-modifier-border);
-				font-size: var(--font-ui-small);
-				color: var(--text-muted);
-			}
-			.reveal-config-path {
-				white-space: nowrap;
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-			.reveal-config-editor-wrap {
-				flex: 1;
-			}
-			.reveal-config-editor {
-				flex: 1;
-				width: 100%;
-				height: 100%;
-				padding: 12px;
-				border: none;
-				outline: none;
-				background: var(--background-primary);
-				color: var(--text-normal);
-				font-family: var(--font-monospace);
-				font-size: var(--font-text-size);
-				white-space: pre-wrap;
-				word-break: break-word;
-				overflow: auto;
-			}
-			.reveal-config-editor:focus {
-				box-shadow: inset 0 0 0 1px var(--background-modifier-border);
-			}
-
-			.reveal-live-action.is-active {
-				color: var(--text-accent);
-			}
-			.is-disabled {
-				opacity: 0.4;
-				pointer-events: none;
-			}
-
-			.reveal-token {
-				--reveal-token-accent: var(--text-accent);
-				border-radius: 4px;
-				padding: 0 3px;
-				border: 1px solid color-mix(in srgb, var(--reveal-token-accent) 55%, transparent);
-				background: color-mix(in srgb, var(--reveal-token-accent) 18%, transparent);
-				box-shadow: 0 0 0 1px color-mix(in srgb, var(--reveal-token-accent) 25%, transparent);
-				cursor: pointer;
-			}
-			.reveal-token-color {
-				--reveal-token-accent: var(--reveal-token-color);
-				background: color-mix(in srgb, var(--reveal-token-color) 22%, transparent);
-			}
-			.reveal-token-color::after {
-				content: '';
-				display: inline-block;
-				width: 0.7em;
-				height: 0.7em;
-				margin-left: 0.3em;
-				border-radius: 2px;
-				background: var(--reveal-token-color);
-				border: 1px solid rgba(0, 0, 0, 0.25);
-				vertical-align: middle;
-			}
-			.reveal-token-gradient {
-				--reveal-token-accent: #ff8ad0;
-			}
-			.reveal-token-gradient::after {
-				content: '';
-				display: inline-block;
-				width: 1.2em;
-				height: 0.7em;
-				margin-left: 0.3em;
-				border-radius: 2px;
-				background-image: var(--reveal-token-gradient);
-				border: 1px solid rgba(0, 0, 0, 0.25);
-				vertical-align: middle;
-			}
-			.reveal-token-number {
-				--reveal-token-accent: #6bb5ff;
-			}
-			.reveal-token-enum {
-				--reveal-token-accent: #f5c04a;
-				text-decoration: none;
-			}
-			.reveal-token-transform {
-				--reveal-token-accent: #7ddc83;
-			}
-			.reveal-token-shadow {
-				--reveal-token-accent: #f08a5d;
-			}
-			.reveal-toggle {
-				width: 14px;
-				height: 14px;
-				accent-color: var(--text-accent);
-			}
-			.reveal-button,
-			.reveal-shadow-chip,
-			.reveal-shadow-remove {
-				background: var(--background-primary);
-				border: 1px solid var(--background-modifier-border);
-				color: var(--text-normal);
-				padding: 2px 6px;
-				border-radius: 4px;
-				font-size: 11px;
-				cursor: pointer;
-			}
-			.reveal-shadow-chip.is-active {
-				background: var(--background-modifier-hover);
-				border-color: var(--text-accent);
-			}
-			.reveal-shadow-list {
-				display: flex;
-				flex-direction: column;
-				gap: 6px;
-				margin: 6px 0 8px;
-			}
-			.reveal-shadow-item {
-				display: grid;
-				grid-template-columns: auto 1fr auto;
-				gap: 6px;
-				align-items: center;
-			}
-			.reveal-shadow-summary {
-				font-size: 11px;
-				color: var(--text-muted);
-				white-space: nowrap;
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-
-			.reveal-token-popover {
-				position: fixed;
-				z-index: 10000;
-				min-width: 260px;
-				max-width: 360px;
-				background: var(--background-secondary);
-				border: 1px solid var(--background-modifier-border);
-				border-radius: 8px;
-				padding: 8px;
-				box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-				display: none;
-				pointer-events: auto;
-			}
-			.reveal-token-popover::before {
-				content: '';
-				position: absolute;
-				top: -6px;
-				left: 0;
-				right: 0;
-				height: 6px;
-			}
-			.reveal-popover-title {
-				font-size: 12px;
-				font-weight: 600;
-				color: var(--text-normal);
-				margin-bottom: 6px;
-			}
-			.reveal-popover-row {
-				display: flex;
-				gap: 6px;
-				align-items: center;
-				margin-bottom: 6px;
-			}
-			.reveal-popover-row:last-child {
-				margin-bottom: 0;
-			}
-			.reveal-popover-label {
-				font-size: 11px;
-				color: var(--text-muted);
-				min-width: 60px;
-			}
-			.reveal-color-input {
-				width: 34px;
-				height: 28px;
-				padding: 0;
-				border: none;
-				background: transparent;
-			}
-			.reveal-text-input,
-			.reveal-number-input,
-			.reveal-select {
-				flex: 1;
-				background: var(--background-primary);
-				border: 1px solid var(--background-modifier-border);
-				color: var(--text-normal);
-				padding: 4px 6px;
-				border-radius: 4px;
-				font-family: var(--font-monospace);
-				font-size: 12px;
-			}
-			.reveal-range {
-				flex: 1;
-			}
-			.reveal-gradient-preview {
-				height: 24px;
-				border-radius: 4px;
-				border: 1px solid var(--background-modifier-border);
-				margin-bottom: 8px;
-			}
-		`;
-		document.head.appendChild(this.styleEl);
 	}
 
 	private async toggleReveal() {
@@ -3773,8 +3530,7 @@ export default class RevealObsidianPlugin extends Plugin {
 
 		// Conteneur des enfants
 		const childrenEl = document.createElement('div');
-		childrenEl.className = 'tree-item-children nav-folder-children';
-		childrenEl.style.display = 'none';
+		childrenEl.className = 'tree-item-children nav-folder-children reveal-folder-hidden';
 
 		// Trier: dossiers d'abord, puis fichiers
 		const sortedFolders = [...content.folders].sort((a, b) =>
@@ -3810,7 +3566,7 @@ export default class RevealObsidianPlugin extends Plugin {
 				// Ouvrir le dossier
 				folderEl.removeClass('is-collapsed');
 				collapseIcon.removeClass('is-collapsed');
-				childrenEl.style.display = 'block';
+				childrenEl.removeClass('reveal-folder-hidden');
 
 				// Charger le contenu des sous-dossiers si nÃ©cessaire
 				const needsLoad = childrenEl.querySelectorAll('[data-needs-load="true"]');
@@ -3839,7 +3595,7 @@ export default class RevealObsidianPlugin extends Plugin {
 				// Fermer le dossier
 				folderEl.addClass('is-collapsed');
 				collapseIcon.addClass('is-collapsed');
-				childrenEl.style.display = 'none';
+				childrenEl.addClass('reveal-folder-hidden');
 			}
 		});
 
